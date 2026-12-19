@@ -1,6 +1,6 @@
 change_type: feature
 component: storage
-note: Add a native OCI Object Storage backend (`storage.trace.backend: oci`) that signs requests with the OCI SDK, including the pod's resource principal, so no S3 gateway is needed.
+note: "Add a native OCI Object Storage backend (`storage.trace.backend: oci`) that signs requests with the OCI SDK, including the pod's resource principal, so no S3 gateway is needed."
 issues: []
 subtext:
 user: tnoff
