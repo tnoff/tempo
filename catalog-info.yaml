@@ -1,0 +1,28 @@
+# Backstage catalog descriptor. Discovered automatically -- the portal's GitHub provider reads
+# catalog-info.yaml from the default branch of every repo the tnoff-backstage App can see.
+# github.com/project-slug is derived by the portal from the location this file was fetched from.
+#
+# Named tempo-oci, not tempo: `tempo` is the running service's Component in tnoff/docker-apps.
+#
+# Fork-only file: upstream (grafana/tempo) has no such file, so adding it cannot conflict when upstream
+# is taken.
+apiVersion: backstage.io/v1alpha1
+kind: Component
+metadata:
+  name: tempo-oci
+  description: >-
+    Fork of grafana/tempo at v3.1.2 with a native OCI Object Storage backend that signs with the pod's
+    resource principal (tnoff/docker-apps#1945), so Tempo needs no rclone S3 gateway sidecar. Built as an
+    arm64 image for the live Tempo and its test instance.
+  annotations:
+    backstage.io/techdocs-ref: dir:fork-techdocs
+  tags:
+    - go
+    - fork
+spec:
+  type: library
+  owner: group:default/admin
+  lifecycle: experimental
+  system: monitoring
+  dependsOn:
+    - component:default/github-workflows

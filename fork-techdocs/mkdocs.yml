@@ -1,0 +1,9 @@
+site_name: 'tempo-oci'
+site_description: 'Fork of grafana/tempo with a resource-principal OCI Object Storage backend'
+
+# Not under docs/: upstream's own documentation tree is there, and fork-only files stay out of it.
+nav:
+  - Home: index.md
+
+plugins:
+  - techdocs-core

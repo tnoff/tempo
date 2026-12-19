@@ -1,0 +1,132 @@
+name: Scheduled
+
+# Weekly Renovate, stale-branch cleanup and the upstream watch. The cron is the weekly slot terraform derives for this
+# repo (infra/repos.tf weekly_schedules: md5 of the name) and runs all three; a manual run does Renovate only by
+# default, since that is nearly always the reason to run it by hand, and the other two are opt-ins.
+
+on:
+  schedule:
+    - cron: '47 4 * * 2'
+  workflow_dispatch:
+    inputs:
+      renovate:
+        description: 'Run Renovate'
+        type: boolean
+        default: true
+      branch_cleanup:
+        description: 'Prune stale automation branches'
+        type: boolean
+        default: false
+      upstream_watch:
+        description: 'Check upstream for a newer Tempo release'
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  renovate:
+    name: Renovate
+    if: github.event_name == 'schedule' || inputs.renovate
+    uses: tnoff/github-workflows/.github/workflows/renovate.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # renovate-v1.1.11
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
+  branch-cleanup:
+    name: Branch cleanup
+    if: github.event_name == 'schedule' || inputs.branch_cleanup
+    permissions:
+      contents: write
+      pull-requests: read
+    uses: tnoff/github-workflows/.github/workflows/branch-cleanup.yml@adea087c43d56fd13d5b1abf2d5f2ba3e695784d  # branch-cleanup-v1.0.0
+    with:
+      age_days: 30
+      dry_run: false
+
+  # Is there a newer upstream release than the one `main` is built on (.fork-base)? Failing the job pages Discord
+  # through notify-failure.yml, which is how a scheduled check reaches a human. Two answers fail it:
+  #
+  #   1. a newer PATCH release in our line (v3.1.x): these carry the fixes, so this is the one to act on;
+  #   2. a newer MINOR or major release overall: not urgent, but it tells us the line we run is ageing.
+  #
+  # The summary lists the files both sides changed, which is where the rebase conflicts will be (docs/index.md,
+  # "Taking upstream", has the steps). Only upstream's 100 newest releases are read: enough to see the newest patch
+  # of the line we run, since Tempo cuts patch releases for two or three lines at a time.
+  upstream-watch:
+    name: Check upstream
+    if: github.event_name == 'schedule' || inputs.upstream_watch
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    env:
+      GH_TOKEN: ${{ github.token }}
+      UPSTREAM: grafana/tempo
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Compare with upstream's releases
+        run: |
+          set -euo pipefail
+          base=$(tr -d '[:space:]' < .fork-base)
+          if ! printf '%s' "${base}" | grep -qE '^v[0-9]+\.[0-9]+\.[0-9]+$'; then
+            echo "::error::.fork-base must be an upstream release tag like v3.1.2, got '${base}'"
+            exit 1
+          fi
+          line="${base%.*}."   # "v3.1."
+          # Only plain Tempo releases: upstream's release list also carries helm chart and release-candidate tags.
+          releases=$(gh api "repos/${UPSTREAM}/releases?per_page=100" \
+            --jq '.[] | select(.draft == false and .prerelease == false) | .tag_name' \
+            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$')
+          newest_patch=$(printf '%s\n' "${releases}" | awk -v l="${line}" 'index($0, l) == 1' | sort -V | tail -1)
+          latest=$(printf '%s\n' "${releases}" | sort -V | tail -1)
+          newest_patch=${newest_patch:-${base}}
+          {
+            echo "### Upstream watch"
+            echo "- fork based on \`${base}\`"
+            echo "- newest ${line}x release: \`${newest_patch}\`"
+            echo "- latest upstream release: \`${latest}\`"
+          } >> "${GITHUB_STEP_SUMMARY}"
+
+          fail=0
+          target=""
+          if [ "$(printf '%s\n%s\n' "${base}" "${newest_patch}" | sort -V | tail -1)" != "${base}" ]; then
+            echo "- **newer patch release in our line: \`${newest_patch}\`**" >> "${GITHUB_STEP_SUMMARY}"
+            echo "::error::Fork is based on ${base} but upstream has released ${newest_patch}. See docs/index.md ('Taking upstream')."
+            target=${newest_patch}
+            fail=1
+          fi
+          if [ "$(printf '%s\n%s\n' "${base}" "${latest}" | sort -V | tail -1)" != "${base}" ] \
+              && [ "${latest#"${line}"}" = "${latest}" ]; then
+            echo "- **newer release line: \`${latest}\`**" >> "${GITHUB_STEP_SUMMARY}"
+            echo "::error::Upstream's latest release is ${latest}; this fork runs the ${line}x line. See docs/index.md ('Taking upstream')."
+            target=${target:-${latest}}
+            fail=1
+          fi
+
+          if [ "${fail}" -eq 0 ]; then
+            echo "- up to date with upstream's releases" >> "${GITHUB_STEP_SUMMARY}"
+            exit 0
+          fi
+
+          # Files each side changed relative to the shared base. Our side is compared across forks (owner:branch), so
+          # no clone of upstream is needed.
+          commits=$(gh api "repos/${UPSTREAM}/compare/${base}...${target}" --jq .ahead_by)
+          upstream_files=$(gh api --paginate "repos/${UPSTREAM}/compare/${base}...${target}?per_page=100" --jq '.files[].filename' | sort -u)
+          our_files=$(gh api --paginate "repos/${UPSTREAM}/compare/${base}...${GITHUB_REPOSITORY_OWNER}:main?per_page=100" --jq '.files[].filename' | sort -u)
+          overlap=$(comm -12 <(printf '%s\n' "${upstream_files}") <(printf '%s\n' "${our_files}") || true)
+          {
+            echo "- ${commits} upstream commit(s) between \`${base}\` and \`${target}\`"
+            echo "- files changed on both sides (expect conflicts here):"
+            if [ -n "${overlap}" ]; then
+              printf '%s\n' "${overlap}" | head -40 | sed 's/^/  - `/; s/$/`/'
+              total=$(printf '%s\n' "${overlap}" | wc -l)
+              if [ "${total}" -gt 40 ]; then echo "  - ...and $((total - 40)) more"; fi
+            else
+              echo "  - none"
+            fi
+          } >> "${GITHUB_STEP_SUMMARY}"
+          exit 1
