@@ -31,6 +31,7 @@ import (
 	backend_cache "github.com/grafana/tempo/tempodb/backend/cache"
 	"github.com/grafana/tempo/tempodb/backend/gcs"
 	"github.com/grafana/tempo/tempodb/backend/local"
+	"github.com/grafana/tempo/tempodb/backend/oci"
 	"github.com/grafana/tempo/tempodb/backend/s3"
 	"github.com/grafana/tempo/tempodb/blocklist"
 	"github.com/grafana/tempo/tempodb/encoding"
@@ -192,6 +193,8 @@ func New(cfg *Config, cacheProvider cache.Provider, logger gkLog.Logger) (Reader
 		rawR, rawW, c, err = s3.New(cfg.S3)
 	case backend.Azure:
 		rawR, rawW, c, err = azure.New(cfg.Azure)
+	case backend.OCI:
+		rawR, rawW, c, err = oci.New(cfg.OCI)
 	default:
 		err = fmt.Errorf("unknown backend %s", cfg.Backend)
 	}
