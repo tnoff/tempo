@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/oracle/oci-go-sdk/v65/common"
 	"github.com/oracle/oci-go-sdk/v65/objectstorage"
+	"github.com/prometheus/client_golang/prometheus"
 	"github.com/stretchr/testify/require"
 
 	"github.com/grafana/tempo/tempodb/backend"
@@ -544,4 +545,51 @@ func TestNewRequiresConfig(t *testing.T) {
 	require.Error(t, err)
 	_, _, _, err = New(&Config{})
 	require.Error(t, err)
+}
+
+// requestCount reads how many requests the shared backend histogram has recorded with the status code.
+func requestCount(t *testing.T, statusCode string) uint64 {
+	t.Helper()
+	families, err := prometheus.DefaultGatherer.Gather()
+	require.NoError(t, err)
+	var n uint64
+	for _, f := range families {
+		if f.GetName() != "tempodb_backend_request_duration_seconds" {
+			continue
+		}
+		for _, m := range f.GetMetric() {
+			for _, l := range m.GetLabel() {
+				if l.GetName() == "status_code" && l.GetValue() == statusCode {
+					n += m.GetHistogram().GetSampleCount()
+				}
+			}
+		}
+	}
+	return n
+}
+
+func TestRequestsAreInstrumented(t *testing.T) {
+	key, err := rsa.GenerateKey(rand.Reader, 2048)
+	require.NoError(t, err)
+	pemKey := pem.EncodeToMemory(&pem.Block{Type: "RSA PRIVATE KEY", Bytes: x509.MarshalPKCS1PrivateKey(key)})
+
+	srv := httptest.NewServer(newFakeOCI())
+	t.Cleanup(srv.Close)
+
+	provider := common.NewRawConfigurationProvider("ocid1.tenancy.oc1..t", "ocid1.user.oc1..u", "us-sanjose-1", "aa:bb", string(pemKey), nil)
+	client, err := objectstorage.NewObjectStorageClientWithConfigurationProvider(provider)
+	require.NoError(t, err)
+	client.Host = srv.URL
+	instrument(&client)
+
+	rw, err := newWithClient(&Config{Bucket: testBucket, Namespace: testNamespace, PartSize: testPartSize}, client, true)
+	require.NoError(t, err)
+
+	ok, missing := requestCount(t, "200"), requestCount(t, "404")
+	require.NoError(t, rw.Write(context.Background(), "o", backend.KeyPath{"t"}, strings.NewReader("x"), 1, nil))
+	_, _, err = rw.Read(context.Background(), "gone", backend.KeyPath{"t"}, nil)
+	require.ErrorIs(t, err, backend.ErrDoesNotExist)
+
+	require.Greater(t, requestCount(t, "200"), ok, "a successful request is counted with its status code")
+	require.Greater(t, requestCount(t, "404"), missing, "a failed request is counted with its status code")
 }
