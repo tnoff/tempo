@@ -732,6 +732,13 @@ storage:
             buffer_size: 3145728
             hedge_requests_at: 0s
             hedge_requests_up_to: 2
+        oci:
+            bucket: ""
+            region: ""
+            namespace: ""
+            provider: resource-principal
+            prefix: ""
+            part_size: 16777216
         cache: ""
         background_cache:
             writeback_goroutines: 10
