@@ -1,0 +1,118 @@
+name: CD
+
+# Runs on every push to main, or by hand. A fork, so no release: the image is `latest` plus an immutable short-sha
+# tag, which is what docker-apps pins (its image policy rejects `latest`). What runs depends on what the push
+# changed: the image only when an image input did, the TechDocs only when the docs did, and the GitLab mirror on
+# every push. A manual run has no previous head, so it does everything: the way to rebuild the image without a
+# code change.
+
+on:
+  push:
+    branches:
+      - main
+  workflow_dispatch:
+
+concurrency:
+  group: cd
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  scope:
+    name: Scope of the push
+    runs-on: ubuntu-26.04
+    outputs:
+      docs: ${{ steps.scope.outputs.docs }}
+      image: ${{ steps.scope.outputs.image }}
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      # A push whose previous head is not in the clone (a force push, which taking upstream is) does everything.
+      - name: Scope of the push
+        id: scope
+        env:
+          BEFORE: ${{ github.event.before }}
+          AFTER: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          docs=true
+          image=true
+          if git cat-file -e "${BEFORE}^{commit}" 2>/dev/null; then
+            files="$(git diff --name-only "${BEFORE}" "${AFTER}")"
+            docs=false
+            image=false
+            if printf '%s\n' "${files}" | grep -qE '^(fork-techdocs/|catalog-info\.yaml$)'; then
+              docs=true
+            fi
+            if printf '%s\n' "${files}" | grep -qE '^(cmd/|pkg/|modules/|tempodb/|vendor/|tools/|VERSION$|go\.(mod|sum)$|Makefile$)'; then
+              image=true
+            fi
+          fi
+          echo "docs: ${docs}"
+          echo "image: ${image}"
+          echo "docs=${docs}" >> "$GITHUB_OUTPUT"
+          echo "image=${image}" >> "$GITHUB_OUTPUT"
+
+      # Never fails the run (fail_on_error defaults false); the hourly sweep backstops a dropped dispatch.
+      - name: Mirror to GitLab
+        uses: tnoff/github-workflows/actions/mirror-dispatch@be837b32597f9024bac434524b8e1c2dd7264fb8  # action-mirror-dispatch-v1.0.0
+        with:
+          app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+          app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+          source_sha: ${{ github.sha }}
+
+  # Builds the fork's image and pushes it to the public OCIR repository tempo-oci under `latest` and the short commit sha: the
+  # cluster pins the sha through docker-apps' images/kustomization.yaml. arm64 only, the cluster is OKE
+  # Ampere A1, and the default runner is arm64 so it is a native build.
+  #
+  # The registry, namespace and repo name are Actions variables, not secrets: GitHub blanks a job output that
+  # contains secret material, which would empty docker-push's `image` output.
+  #
+  # Fails open like the other forks: an unknown previous head builds anyway.
+  push-image:
+    name: Build and push
+    needs: scope
+    if: ${{ !cancelled() && needs.scope.outputs.image == 'true' }}
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/docker-push-oidc.yml@6dd2d4e22da110e8823a91bd8530fcdc31475526  # docker-push-oidc-v1.2.0
+    with:
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+      registry: ${{ vars.OCI_REGISTRY }}
+      namespace: ${{ vars.OCI_NAMESPACE }}
+      repo_name: ${{ vars.OCI_REPO_NAME }}
+      dockerfile: cmd/tempo/Dockerfile.fork
+      build_args: |
+        REVISION=${{ github.sha }}
+      platform: linux/arm64
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
+
+  # Publishes with a short-lived OCI token from this job's GitHub OIDC identity, no stored key
+  # (oci/techdocs-publishers.tf in tnoff/terraform; needs the immutable OIDC subject on this repo).
+  techdocs:
+    name: Publish TechDocs
+    needs: scope
+    if: needs.scope.outputs.docs == 'true'
+    permissions:
+      contents: read
+      id-token: write
+    uses: tnoff/github-workflows/.github/workflows/techdocs-publish-oidc.yml@73ae0b68c09a87e2aebb27b8233602b3fbf289df  # techdocs-publish-oidc-v1.1.3
+    with:
+      entity_ref: default/Component/tempo-oci
+      source_dir: fork-techdocs
+      techdocs_bucket_name: backstage_techdocs
+      oidc_exchange_domain_url: ${{ vars.OIDC_EXCHANGE_DOMAIN_URL }}
+      oidc_exchange_client_id: ${{ vars.OIDC_EXCHANGE_CLIENT_ID }}
+    secrets:
+      oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
+      oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
