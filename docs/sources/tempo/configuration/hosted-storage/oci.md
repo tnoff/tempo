@@ -48,6 +48,10 @@ Allow dynamic-group tempo to manage objects in compartment mycompartment where t
 
 Large blocks are written as multipart uploads. Add a lifecycle rule that aborts incomplete multipart uploads, so an upload that was interrupted does not leave parts behind.
 
+## Metrics
+
+Every request to Object Storage is recorded in `tempodb_backend_request_duration_seconds`, labelled by HTTP `operation` (method) and `status_code`, the same series the S3, GCS and Azure backends publish. A rising count of `401` or `403` means the token or the policy is wrong. A `404` is normal: Tempo probes for objects that may not exist.
+
 ## Limitations
 
 - Hedged requests are not supported.

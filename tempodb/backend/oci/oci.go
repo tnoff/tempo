@@ -22,6 +22,7 @@ import (
 	"go.opentelemetry.io/otel/trace"
 
 	"github.com/grafana/tempo/tempodb/backend"
+	"github.com/grafana/tempo/tempodb/backend/instrumentation"
 )
 
 const (
@@ -87,8 +88,26 @@ func internalNew(cfg *Config, confirm bool) (*OCI, error) {
 	if err != nil {
 		return nil, fmt.Errorf("creating the OCI Object Storage client: %w", err)
 	}
+	instrument(&client)
 
 	return newWithClient(cfg, client, confirm)
+}
+
+// instrument records every request the client makes in tempodb_backend_request_duration_seconds, labelled by HTTP
+// method and status code, the same series the S3, GCS and Azure backends publish. Without it the backend has no
+// request metrics at all, so a failing bucket (an expired token is a 401) would be invisible.
+func instrument(client *objectstorage.ObjectStorageClient) {
+	httpClient, ok := client.HTTPClient.(*http.Client)
+	if !ok {
+		return
+	}
+	next := httpClient.Transport
+	if next == nil {
+		next = http.DefaultTransport
+	}
+	wrapped := *httpClient
+	wrapped.Transport = instrumentation.NewTransport(next)
+	client.HTTPClient = &wrapped
 }
 
 func newWithClient(cfg *Config, client objectstorage.ObjectStorageClient, confirm bool) (*OCI, error) {
