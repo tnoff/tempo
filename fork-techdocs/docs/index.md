@@ -23,7 +23,9 @@ component in `tnoff/docker-apps`; this repo builds the image it runs.
 
 Pushed to the public `tempo-oci` OCIR repository by `cd.yml` on a push to `main` that changes an image input (or by
 a manual run), as `latest` plus an immutable short-sha tag, arm64 only (the cluster is OKE Ampere A1). The cluster
-pins the sha through `images/kustomization.yaml` in docker-apps, because its image policy rejects `latest`.
+pins the sha through `images/kustomization.yaml` in docker-apps, because its image policy rejects `latest`. The `trigger-bump`
+job in `cd.yml` then dispatches `bump-image-pin` to docker-apps, which opens the pin PR (`bump/<source>-<sha>`, source
+`tempo-oci`); merge it to deploy. A dispatch that fails does not fail the run, so if no PR appears, bump `newTag` by hand.
 
 ## Taking upstream
 

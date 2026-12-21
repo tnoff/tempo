@@ -26,3 +26,5 @@ spec:
   system: monitoring
   dependsOn:
     - component:default/github-workflows
+  consumesApis:
+    - api:default/image-bump

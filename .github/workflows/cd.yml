@@ -97,6 +97,21 @@ jobs:
       oidc_exchange_client_secret: ${{ secrets.OIDC_EXCHANGE_CLIENT_SECRET }}
       oci_tenancy_ocid: ${{ secrets.OCI_TENANCY_OCID }}
 
+  # Asks docker-apps to open the PR that pins the image just pushed (images/kustomization.yaml, `iad.ocir.io/tnoff/tempo-oci`).
+  # Skipped when no image was built. Never fails the run (fail_on_error defaults false): the image is already pushed,
+  # and the pin can still be bumped by hand. The `source` is a contract with the map in docker-apps' cd.yml.
+  trigger-bump:
+    name: Trigger docker-apps bump
+    needs: push-image
+    uses: tnoff/github-workflows/.github/workflows/trigger-bump-dispatch.yml@7e08d473b47ec1055b5cbfd39d841acd8112ec1c  # trigger-bump-dispatch-v1.0.2
+    with:
+      bump_source: tempo-oci
+      image: ${{ needs.push-image.outputs.image }}
+      image_tag: ${{ needs.push-image.outputs.secondary_tag }}
+    secrets:
+      app_client_id: ${{ secrets.CI_APP_CLIENT_ID }}
+      app_private_key: ${{ secrets.CI_APP_PRIVATE_KEY }}
+
   # Publishes with a short-lived OCI token from this job's GitHub OIDC identity, no stored key
   # (oci/techdocs-publishers.tf in tnoff/terraform; needs the immutable OIDC subject on this repo).
   techdocs:
