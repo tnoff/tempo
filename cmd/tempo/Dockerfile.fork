@@ -2,7 +2,7 @@
 # fork's CD does not run. This one builds from source, the same flags as upstream's Makefile (GO_OPT, LD_FLAGS), on
 # the runner's own architecture (arm64: the cluster is OKE Ampere A1). The runtime stage is upstream's, unchanged.
 # Not in upstream, so a rebase cannot conflict.
-ARG GO_VERSION=1.27.4
+ARG GO_VERSION=1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
 
 FROM golang:${GO_VERSION} AS build
 ARG REVISION=unknown
@@ -12,7 +12,7 @@ RUN CGO_ENABLED=0 go build -mod vendor \
       -ldflags "-X main.Branch=main -X main.Revision=${REVISION} -X main.Version=$(cat VERSION)-oci -w" \
       -o /out/tempo ./cmd/tempo
 
-FROM alpine:latest@sha256:28bd5fe8b56d1bd048e5babf5b10710ebe0bae67db86916198a6eec434943f8b AS ca-certificates
+FROM alpine:latest@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c606cf9dc2e AS ca-certificates
 RUN apk add --update --no-cache ca-certificates
 
 # Use the same image with busybox for the setup to ensure the /etc files are compatible.
