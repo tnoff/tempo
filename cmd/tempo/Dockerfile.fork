@@ -2,7 +2,7 @@
 # fork's CD does not run. This one builds from source, the same flags as upstream's Makefile (GO_OPT, LD_FLAGS), on
 # the runner's own architecture (arm64: the cluster is OKE Ampere A1). The runtime stage is upstream's, unchanged.
 # Not in upstream, so a rebase cannot conflict.
-ARG GO_VERSION=1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+ARG GO_VERSION=1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a
 
 FROM golang:${GO_VERSION} AS build
 ARG REVISION=unknown
