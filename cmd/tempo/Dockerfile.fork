@@ -2,7 +2,7 @@
 # fork's CD does not run. This one builds from source, the same flags as upstream's Makefile (GO_OPT, LD_FLAGS), on
 # the runner's own architecture (arm64: the cluster is OKE Ampere A1). The runtime stage is upstream's, unchanged.
 # Not in upstream, so a rebase cannot conflict.
-ARG GO_VERSION=1.27.4@sha256:6c84d962396dfb090cedb41e7ec9e9f979888641bb159a317a2bcb11c4f99bd5
+ARG GO_VERSION=1.27.5@sha256:3e9fdd830830e9c6005d172aefd8a14aa1fd193c9975c6cb244b7810173f6d1a
 
 FROM golang:${GO_VERSION} AS build
 ARG REVISION=unknown
@@ -16,7 +16,7 @@ FROM alpine:latest@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c
 RUN apk add --update --no-cache ca-certificates
 
 # Use the same image with busybox for the setup to ensure the /etc files are compatible.
-FROM gcr.io/distroless/static-debian12:debug@sha256:ecbc4ac563b95a132fd370065553857dcc38943066cb0662d09999011f3d3597 AS tempo-setup
+FROM gcr.io/distroless/static-debian12:debug@sha256:e60a053e6dd251ece065cc35e08c28f4ed55c559eeeb9102553bb09d5c0b0ad1 AS tempo-setup
 
 RUN ["/busybox/addgroup", "-g", "10001", "-S", "tempo"]
 RUN ["/busybox/adduser", "-u", "10001", "-S", "tempo", "-G", "tempo"]
