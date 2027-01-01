@@ -22,7 +22,7 @@ RUN ["/busybox/addgroup", "-g", "10001", "-S", "tempo"]
 RUN ["/busybox/adduser", "-u", "10001", "-S", "tempo", "-G", "tempo"]
 RUN ["/busybox/mkdir", "-p", "/var/tempo"]
 
-FROM gcr.io/distroless/static-debian12@sha256:61b7ccecebc7c474a531717de80a94709d20547cdcdaf740c25876f2a8e38b44
+FROM gcr.io/distroless/static-debian12@sha256:d75cdd72874d4790092fcb1b058493ecf6bb5bf2b2b897045b00ff01d91843f2
 
 COPY --from=build /out/tempo /tempo
 COPY --from=ca-certificates /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/
