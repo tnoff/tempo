@@ -1,9 +1,23 @@
 {
   "$schema": "https://docs.renovatebot.com/renovate-schema.json",
-  "description": "Only the workflow pins. Go modules and vendor/ are deliberately NOT managed: this fork is upstream's tagged release plus our commits, and bumping go.mod here would silently turn it into something upstream never released (upstream's own bumps arrive with the next release, via the rebase that the upstream watch asks for). github-actions covers the SHA-pinned third-party actions in our workflows; custom.regex is the fleet preset's tracker for the tnoff/github-workflows reusable-workflow pins. Nothing automerges: cd.yml builds the image the cluster runs.",
+  "description": "Only the workflow pins. Go modules and vendor/ are deliberately NOT managed: this fork is upstream's tagged release plus our commits, and bumping go.mod here would silently turn it into something upstream never released (upstream's own bumps arrive with the next release, via the rebase that the upstream watch asks for). github-actions covers the SHA-pinned third-party actions in our workflows; custom.regex is the fleet preset's tracker for the tnoff/github-workflows reusable-workflow pins. Nothing automerges: cd.yml builds the image the cluster runs. The dockerfile manager is on for the one Dockerfile cd.yml builds (cmd/tempo/Dockerfile.fork) and nothing else, so upstream's other Dockerfiles stay untouched; it keeps the golang builder on the patch releases of the series go.mod names (the stdlib fixes) and the base-image digests current. Raise the allowedVersions series when a rebase moves go.mod to a new Go minor.",
   "extends": [
     "github>tnoff/github-workflows//renovate/default-github",
     "github>tnoff/github-workflows//renovate/no-automerge"
   ],
-  "enabledManagers": ["github-actions", "custom.regex"]
+  "enabledManagers": ["github-actions", "custom.regex", "dockerfile"],
+  "packageRules": [
+    {
+      "description": "Only the Dockerfile cd.yml builds. Renovate takes a negated glob here, and * or ** cannot be combined with it.",
+      "matchManagers": ["dockerfile"],
+      "matchFileNames": ["!cmd/tempo/Dockerfile.fork"],
+      "enabled": false
+    },
+    {
+      "description": "Go builder: patch releases of the series go.mod names, never a new minor (upstream has not released this code on it). separateMinorPatch so a patch is offered on its own rather than folded into a minor that allowedVersions then hides.",
+      "matchPackageNames": ["golang"],
+      "separateMinorPatch": true,
+      "allowedVersions": "/^1\\.27\\./"
+    }
+  ]
 }
