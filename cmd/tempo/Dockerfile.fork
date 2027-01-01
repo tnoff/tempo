@@ -16,7 +16,7 @@ FROM alpine:latest@sha256:deacde40308b959536d03736c06b3d40e090189155a25fe244ec5c
 RUN apk add --update --no-cache ca-certificates
 
 # Use the same image with busybox for the setup to ensure the /etc files are compatible.
-FROM gcr.io/distroless/static-debian12:debug@sha256:ecbc4ac563b95a132fd370065553857dcc38943066cb0662d09999011f3d3597 AS tempo-setup
+FROM gcr.io/distroless/static-debian12:debug@sha256:e60a053e6dd251ece065cc35e08c28f4ed55c559eeeb9102553bb09d5c0b0ad1 AS tempo-setup
 
 RUN ["/busybox/addgroup", "-g", "10001", "-S", "tempo"]
 RUN ["/busybox/adduser", "-u", "10001", "-S", "tempo", "-G", "tempo"]
